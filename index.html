@@ -104,7 +104,43 @@ function brim(color){
 }
 
 /* ---------- Les déguisements ---------- */
+function mirroredText(txt, x, y, px, color){
+  // le canvas est en miroir : on retourne le texte pour qu'il reste lisible
+  ctx.save(); ctx.translate(x, y); ctx.scale(-.01, .01);
+  ctx.font = `700 ${px}px Fredoka, sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillStyle = color; ctx.fillText(txt, 0, 0);
+  ctx.restore();
+}
 const COSTUMES = [
+  {name:'Super Enabel', draw(L){
+    // bandeau doré + écusson
+    shape('#f2c230', '#b8860b', .015, () => ctx.roundRect(-.6, -.04, 1.2, .14, .05));
+    shape('#d7263d', '#fff', .025, () => {
+      ctx.moveTo(-.13, -.16); ctx.lineTo(.13, -.16); ctx.lineTo(.13, .04);
+      ctx.quadraticCurveTo(.12, .14, 0, .2); ctx.quadraticCurveTo(-.12, .14, -.13, .04); ctx.closePath();
+    });
+    mirroredText('E', 0, .01, 20, '#fff');
+    // masque de super-héros
+    const a = L.eR, b = L.eL;
+    ctx.beginPath();
+    ctx.moveTo(a.x - .22, a.y - .02);
+    ctx.quadraticCurveTo(a.x - .1, a.y - .17, (a.x+b.x)/2, a.y - .1);
+    ctx.quadraticCurveTo(b.x + .1, b.y - .17, b.x + .22, b.y - .02);
+    ctx.quadraticCurveTo(b.x + .16, b.y + .16, (a.x+b.x)/2, b.y + .07);
+    ctx.quadraticCurveTo(a.x - .16, a.y + .16, a.x - .22, a.y - .02);
+    ctx.closePath();
+    ctx.ellipse(a.x, a.y, .08, .05, 0, 0, Math.PI*2);
+    ctx.moveTo(b.x + .08, b.y);
+    ctx.ellipse(b.x, b.y, .08, .05, 0, 0, Math.PI*2);
+    ctx.fillStyle = '#d7263d'; ctx.fill('evenodd');
+    ctx.strokeStyle = '#7a0f1e'; ctx.lineWidth = .012; ctx.stroke();
+    // banderole au-dessus de la tête
+    shape('#1a3c8f', '#fff', .015, () => {
+      ctx.moveTo(-.62, -.52); ctx.lineTo(.62, -.52); ctx.lineTo(.55, -.4);
+      ctx.lineTo(.62, -.28); ctx.lineTo(-.62, -.28); ctx.lineTo(-.55, -.4); ctx.closePath();
+    });
+    mirroredText('SUPER ENABEL', 0, -.4, 15, '#ffd23f');
+  }},
   {name:'Explorateur des mers', draw(L){
     shape('#d1202f', '#8e1220', .015, () => beanieDome(.58, .62, 0));
     ctx.strokeStyle = '#0002'; ctx.lineWidth = .012;
