@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Déguise-toi !</title>
+<title>Déguise-toi ! Enabel 2026</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;700&display=swap" rel="stylesheet">
 <style>
@@ -45,6 +45,7 @@ p{margin:0 0 20px;font-size:17px;opacity:.9}
 <div id="start">
   <div class="card">
     <h1>Déguise-toi !</h1>
+    <p style="margin:-4px 0 14px;font-weight:700">Fête du personnel Enabel 2026</p>
     <p>Autorise la caméra, choisis un déguisement en bas de l'écran et prends ta photo.</p>
     <button class="btn" id="go">Ouvrir la caméra</button>
   </div>
@@ -214,7 +215,7 @@ function onResults(res){
   const fs = Math.max(14, W/34);
   ctx.font = `700 ${fs}px Fredoka, sans-serif`;
   ctx.fillStyle = '#fff'; ctx.shadowColor = '#000a'; ctx.shadowBlur = 6;
-  ctx.fillText('Fête du personnel 2026', fs*.8, fs*1.5);
+  ctx.fillText('Fête du personnel Enabel 2026', fs*.8, fs*1.5);
   ctx.shadowBlur = 0;
 }
 
