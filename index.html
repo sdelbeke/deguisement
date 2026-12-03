@@ -1,0 +1,279 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Déguise-toi !</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: festif, simple, une soirée entre collègues
+   IDEA: un photomaton de fête, rideau et flash
+   PICTURE: la caméra elle-même, plein écran, déguisement posé sur le visage
+   COLOUR and TYPE: nuit bleu profond, accent jaune flash, rouge rideau ; Fredoka
+   LAYOUT: caméra plein écran, rangée de déguisements et déclencheur en bas */
+:root{--bg:#0f1530;--ink:#fff;--flash:#ffd23f;--curtain:#d7263d}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:16px/1.4 Fredoka,system-ui,sans-serif;overflow:hidden}
+#stage{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:#000}
+canvas{max-width:100%;max-height:100%;width:auto;height:auto;display:block}
+#start{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;padding:24px;text-align:center;
+ background:repeating-linear-gradient(90deg,var(--curtain) 0 40px,#b01e32 40px 80px)}
+#start .card{background:var(--bg);border-radius:28px;padding:32px 28px;max-width:420px;box-shadow:0 20px 60px #0008}
+h1{font-size:44px;line-height:1.05;margin:0 0 10px;color:var(--flash)}
+p{margin:0 0 20px;font-size:17px;opacity:.9}
+.btn{font:700 18px Fredoka,sans-serif;border:0;border-radius:999px;padding:14px 26px;min-height:48px;background:var(--flash);color:#1a1a1a;cursor:pointer}
+.btn:focus-visible,.chip:focus-visible,#shutter:focus-visible{outline:3px solid #fff;outline-offset:3px}
+.btn.ghost{background:#ffffff22;color:#fff}
+#msg{position:fixed;top:max(16px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);background:#000a;padding:8px 16px;border-radius:999px;font-size:15px;display:none;white-space:nowrap}
+#bar{position:fixed;left:0;right:0;bottom:0;padding:12px 0 max(14px,env(safe-area-inset-bottom));background:linear-gradient(transparent,#000c 40%);display:none;flex-direction:column;align-items:center;gap:12px}
+#chips{display:flex;gap:8px;overflow-x:auto;scroll-snap-type:x mandatory;padding:0 16px;max-width:100%;scrollbar-width:none}
+.chip{flex:none;scroll-snap-align:center;font:500 15px Fredoka,sans-serif;border:2px solid #fff6;background:#0007;color:#fff;border-radius:999px;padding:10px 16px;min-height:44px;cursor:pointer;white-space:nowrap}
+.chip[aria-pressed=true]{background:var(--flash);color:#1a1a1a;border-color:var(--flash)}
+#shutter{width:72px;height:72px;border-radius:50%;border:5px solid #fff;background:var(--curtain);cursor:pointer}
+#flash{position:fixed;inset:0;background:#fff;opacity:0;pointer-events:none;transition:opacity .4s}
+#shot{position:fixed;inset:0;background:#000e;display:none;flex-direction:column;align-items:center;justify-content:center;gap:16px;padding:20px}
+#shot img{max-width:100%;max-height:70vh;border-radius:16px;border:6px solid #fff}
+#shot .row{display:flex;gap:10px;flex-wrap:wrap;justify-content:center}
+#shot small{opacity:.7;font-size:14px;text-align:center}
+@media (prefers-reduced-motion:reduce){#flash{transition:none}}
+</style>
+</head>
+<body>
+<div id="stage"><canvas id="cv" width="640" height="480"></canvas></div>
+
+<div id="start">
+  <div class="card">
+    <h1>Déguise-toi !</h1>
+    <p>Autorise la caméra, choisis un déguisement en bas de l'écran et prends ta photo.</p>
+    <button class="btn" id="go">Ouvrir la caméra</button>
+  </div>
+</div>
+
+<div id="msg"></div>
+
+<div id="bar">
+  <div id="chips"></div>
+  <button id="shutter" aria-label="Prendre la photo"></button>
+</div>
+
+<div id="flash"></div>
+
+<div id="shot">
+  <img id="shotImg" alt="Ta photo déguisée">
+  <div class="row">
+    <a class="btn" id="dl" download="deguisement.png">Enregistrer</a>
+    <button class="btn" id="share">Partager</button>
+    <button class="btn ghost" id="close">Fermer</button>
+  </div>
+  <small>Sur téléphone, tu peux aussi appuyer longuement sur la photo pour l'enregistrer.</small>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh@0.4.1633559619/face_mesh.js" crossorigin="anonymous"></script>
+<script>
+{
+const VER = '0.4.1633559619';
+const cv = document.getElementById('cv'), ctx = cv.getContext('2d');
+const msg = document.getElementById('msg');
+const P = {top:10, chin:152, l:234, r:454, nose:2, lip:0, re1:33, re2:133, le1:362, le2:263};
+
+/* ---------- Petits outils de dessin (unité = largeur du visage) ---------- */
+const avg = (a,b) => ({x:(a.x+b.x)/2, y:(a.y+b.y)/2});
+function shape(fill, stroke, lw, build){
+  ctx.beginPath(); build();
+  if (fill){ ctx.fillStyle = fill; ctx.fill(); }
+  if (stroke){ ctx.strokeStyle = stroke; ctx.lineWidth = lw || .02; ctx.stroke(); }
+}
+function moustache(m, color, s){
+  for (const side of [-1,1]) shape(color, null, 0, () => {
+    ctx.moveTo(m.x, m.y - .01*s);
+    ctx.bezierCurveTo(m.x+side*.08*s, m.y-.08*s, m.x+side*.22*s, m.y-.05*s, m.x+side*.27*s, m.y+.04*s);
+    ctx.bezierCurveTo(m.x+side*.18*s, m.y+.02*s, m.x+side*.08*s, m.y+.06*s, m.x, m.y+.03*s);
+  });
+}
+function beanieDome(w, h, slouch){
+  ctx.moveTo(-w, .06);
+  ctx.bezierCurveTo(-w-.05, -h, w+slouch, -h-slouch*.6, w, .06);
+  ctx.closePath();
+}
+function brim(color){
+  shape(color, null, 0, () => ctx.roundRect(-.62, -.1, 1.24, .22, .07));
+  ctx.strokeStyle = '#0003'; ctx.lineWidth = .012;
+  for (let x = -.56; x < .6; x += .06){ ctx.beginPath(); ctx.moveTo(x, -.08); ctx.lineTo(x, .1); ctx.stroke(); }
+}
+
+/* ---------- Les déguisements ---------- */
+const COSTUMES = [
+  {name:'Explorateur des mers', draw(L){
+    shape('#d1202f', '#8e1220', .015, () => beanieDome(.58, .62, 0));
+    ctx.strokeStyle = '#0002'; ctx.lineWidth = .012;
+    for (let x = -.45; x < .5; x += .09){ ctx.beginPath(); ctx.moveTo(x, -.08); ctx.quadraticCurveTo(x*.6, -.4, x*.3, -.5); ctx.stroke(); }
+    brim('#b81a28');
+  }},
+  {name:'Reggae', draw(L){
+    for (const side of [-1,1]) for (let i = 0; i < 6; i++){
+      const x = side*(.46 + i*.055), len = 1.15 + ((i*37)%5)*.06;
+      ctx.lineCap = 'round';
+      ctx.strokeStyle = i%2 ? '#3b2414' : '#4a2e1a'; ctx.lineWidth = .075;
+      ctx.beginPath(); ctx.moveTo(x, .05);
+      ctx.bezierCurveTo(x+side*.05, .4, x-side*.04, .8, x+side*.03, len); ctx.stroke();
+    }
+    ctx.save(); ctx.beginPath(); beanieDome(.6, .95, .3); ctx.clip();
+    const cols = ['#1a1a1a','#e03a3e','#f6c700','#2a9d48'];
+    cols.forEach((c,i) => { ctx.fillStyle = c; ctx.fillRect(-1, -1.3 + i*.33, 2.2, .34); });
+    ctx.restore();
+    brim('#1a1a1a');
+  }},
+  {name:'Savant fou', draw(L){
+    shape('#f3f3f3', '#c9c9c9', .012, () => {
+      const N = 26;
+      for (let i = 0; i <= N; i++){
+        const a = Math.PI*.82 + (Math.PI*1.36)*i/N, r = i%2 ? 1.38 : 1;
+        const x = Math.cos(a)*.66*r, y = .28 + Math.sin(a)*.62*r;
+        i ? ctx.lineTo(x, y) : ctx.moveTo(x, y);
+      }
+      ctx.closePath();
+    });
+    moustache(L.m, '#f3f3f3', 1.25);
+  }},
+  {name:'Rock star', draw(L){
+    shape('#1b1b1b', null, 0, () => {
+      ctx.moveTo(-.56, .1);
+      ctx.bezierCurveTo(-.72, -.45, -.1, -.78, .45, -.52);
+      ctx.bezierCurveTo(.78, -.36, .66, 0, .56, .1);
+      ctx.closePath();
+    });
+    ctx.strokeStyle = '#ffffff40'; ctx.lineWidth = .03;
+    ctx.beginPath(); ctx.moveTo(-.3, -.3); ctx.quadraticCurveTo(.05, -.6, .4, -.42); ctx.stroke();
+    for (const e of [L.eR, L.eL]) shape('#101820dd', '#d4a017', .025, () => ctx.ellipse(e.x, e.y + .02, .14, .12, 0, 0, Math.PI*2));
+    ctx.strokeStyle = '#d4a017'; ctx.lineWidth = .025;
+    ctx.beginPath(); ctx.moveTo(L.eR.x + .13, L.eR.y - .03); ctx.lineTo(L.eL.x - .13, L.eL.y - .03); ctx.stroke();
+  }},
+  {name:'Pirate', draw(L){
+    ctx.strokeStyle = '#111'; ctx.lineWidth = .025;
+    ctx.beginPath(); ctx.moveTo(-.55, .12); ctx.lineTo(L.eR.x, L.eR.y); ctx.lineTo(.55, L.eR.y + .2); ctx.stroke();
+    shape('#111', null, 0, () => ctx.ellipse(L.eR.x, L.eR.y + .01, .12, .1, 0, 0, Math.PI*2));
+    shape('#151515', '#d4a017', .025, () => {
+      ctx.moveTo(-.88, -.02);
+      ctx.quadraticCurveTo(-.6, -.75, 0, -.58);
+      ctx.quadraticCurveTo(.6, -.75, .88, -.02);
+      ctx.quadraticCurveTo(0, .18, -.88, -.02);
+    });
+    shape('#fff', null, 0, () => ctx.arc(0, -.28, .07, 0, Math.PI*2));
+    moustache(L.m, '#2b1a10', 1);
+  }},
+  {name:'Roi ou reine', draw(L){
+    shape('#f2c230', '#b8860b', .02, () => {
+      const pts = [[-.5,.02],[-.5,-.4],[-.3,-.18],[-.15,-.48],[0,-.2],[.15,-.48],[.3,-.18],[.5,-.4],[.5,.02]];
+      pts.forEach(([x,y],i) => i ? ctx.lineTo(x,y) : ctx.moveTo(x,y));
+      ctx.closePath();
+    });
+    [['#e03a3e',-.25],['#2563eb',0],['#2a9d48',.25]].forEach(([c,x]) => shape(c, '#fff8', .01, () => ctx.arc(x, -.07, .045, 0, Math.PI*2)));
+  }}
+];
+let current = 0;
+
+/* ---------- Boutons de déguisement ---------- */
+const chips = document.getElementById('chips');
+chips.innerHTML = COSTUMES.map((c,i) => `<button class="chip" data-i="${i}" aria-pressed="${i===0}">${c.name}</button>`).join('');
+chips.addEventListener('click', e => {
+  const b = e.target.closest('.chip'); if (!b) return;
+  current = +b.dataset.i;
+  chips.querySelectorAll('.chip').forEach(c => c.setAttribute('aria-pressed', c === b));
+  b.scrollIntoView({behavior:'smooth', inline:'center', block:'nearest'});
+});
+
+/* ---------- Suivi du visage ---------- */
+let smooth = [], gotFirst = false;
+function onResults(res){
+  const W = res.image.width, H = res.image.height;
+  if (cv.width !== W || cv.height !== H){ cv.width = W; cv.height = H; }
+  if (!gotFirst){ gotFirst = true; msg.style.display = 'none'; }
+  ctx.save();
+  ctx.translate(W, 0); ctx.scale(-1, 1);              // effet miroir, comme un selfie
+  ctx.drawImage(res.image, 0, 0, W, H);
+  const faces = res.multiFaceLandmarks || [];
+  if (!faces.length) smooth = [];
+  faces.forEach((lm, f) => {
+    const S = smooth[f] || (smooth[f] = {});
+    for (const k in P){
+      const p = {x: lm[P[k]].x*W, y: lm[P[k]].y*H};
+      S[k] = S[k] ? {x: S[k].x + (p.x - S[k].x)*.55, y: S[k].y + (p.y - S[k].y)*.55} : p;
+    }
+    const top = S.top, dx = S.r.x - S.l.x, dy = S.r.y - S.l.y;
+    const fw = Math.hypot(dx, dy), ang = Math.atan2(dy, dx);
+    const c = Math.cos(-ang), s = Math.sin(-ang);
+    const loc = p => { const x = (p.x-top.x)/fw, y = (p.y-top.y)/fw; return {x: x*c - y*s, y: x*s + y*c}; };
+    const L = {eR: loc(avg(S.re1, S.re2)), eL: loc(avg(S.le1, S.le2)), m: loc(avg(S.nose, S.lip))};
+    ctx.save();
+    ctx.translate(top.x, top.y); ctx.rotate(ang); ctx.scale(fw, fw);
+    COSTUMES[current].draw(L);
+    ctx.restore();
+  });
+  ctx.restore();
+  const fs = Math.max(14, W/34);
+  ctx.font = `700 ${fs}px Fredoka, sans-serif`;
+  ctx.fillStyle = '#fff'; ctx.shadowColor = '#000a'; ctx.shadowBlur = 6;
+  ctx.fillText('Fête du personnel 2026', fs*.8, fs*1.5);
+  ctx.shadowBlur = 0;
+}
+
+/* ---------- Démarrage ---------- */
+const video = document.createElement('video');
+video.playsInline = true; video.muted = true;
+function say(t){ msg.textContent = t; msg.style.display = 'block'; }
+
+document.getElementById('go').addEventListener('click', async () => {
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia){
+    alert('Ce navigateur ne permet pas d\'utiliser la caméra. Ouvre la page dans Safari ou Chrome, en https.');
+    return;
+  }
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({video:{facingMode:'user', width:{ideal:960}, height:{ideal:720}}, audio:false});
+    video.srcObject = stream; await video.play();
+  } catch (err){
+    alert('Impossible d\'ouvrir la caméra. Vérifie que tu as bien autorisé l\'accès.');
+    return;
+  }
+  document.getElementById('start').style.display = 'none';
+  document.getElementById('bar').style.display = 'flex';
+  say('Préparation des déguisements…');
+  if (typeof FaceMesh === 'undefined'){ say('Chargement impossible : vérifie ta connexion.'); return; }
+  const fm = new FaceMesh({locateFile: f => `https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh@${VER}/${f}`});
+  fm.setOptions({maxNumFaces:4, refineLandmarks:false, minDetectionConfidence:.5, minTrackingConfidence:.5});
+  fm.onResults(onResults);
+  const loop = async () => {
+    if (video.readyState >= 2){ try { await fm.send({image: video}); } catch (e){ console.error(e); } }
+    requestAnimationFrame(loop);
+  };
+  loop();
+});
+
+/* ---------- Photo ---------- */
+const shot = document.getElementById('shot'), img = document.getElementById('shotImg'), dl = document.getElementById('dl');
+let lastBlob = null;
+document.getElementById('shutter').addEventListener('click', () => {
+  const fl = document.getElementById('flash');
+  fl.style.transition = 'none'; fl.style.opacity = 1;
+  requestAnimationFrame(() => { fl.style.transition = ''; fl.style.opacity = 0; });
+  cv.toBlob(b => {
+    lastBlob = b;
+    const url = URL.createObjectURL(b);
+    img.src = url; dl.href = url;
+    shot.style.display = 'flex';
+  }, 'image/png');
+});
+document.getElementById('close').addEventListener('click', () => { shot.style.display = 'none'; });
+const shareBtn = document.getElementById('share');
+shareBtn.addEventListener('click', async () => {
+  if (!lastBlob) return;
+  const file = new File([lastBlob], 'deguisement.png', {type:'image/png'});
+  try {
+    if (navigator.canShare && navigator.canShare({files:[file]})) await navigator.share({files:[file], title:'Mon déguisement'});
+    else say('Partage indisponible ici : utilise « Enregistrer ».');
+  } catch (e){ /* partage annulé */ }
+});
+}
+</script>
+</body>
+</html>
